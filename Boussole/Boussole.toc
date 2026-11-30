@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Boussole
+## Notes: Compass ribbon at the top of the screen: cardinal points, tracked waypoint and quest, tracked town services.
+## Author: aburlot
+## Version: 0.1.0
+## OptionalDeps: QuestieDB, TomTom
+## SavedVariables: BoussoleDB
+
+Core.lua
+Sources.lua
+Services.lua
+Ribbon.lua
