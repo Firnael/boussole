@@ -140,21 +140,39 @@ local function DrawTicks()
     end
 end
 
--- A point is one icon, or a ring with an icon inside (quests).
+local FULL = { 0, 1, 0, 1 }
+local NO_TINT = { 1, 1, 1 }
+
+-- An atlas, or a file with optional texture coordinates; tinted by `color` (pooled textures reset).
+local function Paint(tex, atlas, file, coords, color)
+    if atlas then
+        tex:SetAtlas(atlas)
+    else
+        tex:SetTexture(file)
+        local c = coords or FULL
+        tex:SetTexCoord(c[1], c[2], c[3], c[4])
+    end
+    color = color or NO_TINT
+    tex:SetVertexColor(color[1], color[2], color[3])
+end
+
+local function HasRing(p)
+    return p.ring ~= nil or p.ringFile ~= nil
+end
+
+-- A point is one icon, or a ring with an icon inside (quests, group members).
 local function SetIcon(m, p)
-    local key = (p.ring or "") .. "|" .. tostring(p.atlas or p.file) .. "|" .. tostring(p.innerWhite)
+    local key = table.concat({ tostring(p.ring or p.ringFile), tostring(p.ringColor), tostring(p.atlas or p.file),
+        tostring(p.coords), tostring(p.color), tostring(p.innerWhite) }, "|")
     if m.iconKey == key then return end
     m.iconKey = key
-    if p.ring then
-        m.tex:SetAtlas(p.ring)
-        m.inner:SetAtlas(p.atlas)
+    if HasRing(p) then
+        Paint(m.tex, p.ring, p.ringFile, nil, p.ringColor)
+        Paint(m.inner, p.atlas, p.file, p.coords, p.color)
         -- Desaturated yellow art turns near white, like the world map's in-progress dots.
         m.inner:SetDesaturated(p.innerWhite == true)
-    elseif p.atlas then
-        m.tex:SetAtlas(p.atlas)
     else
-        m.tex:SetTexture(p.file)
-        m.tex:SetTexCoord(0, 1, 0, 1)
+        Paint(m.tex, p.atlas, p.file, p.coords, p.color)
     end
 end
 
@@ -195,7 +213,7 @@ local function DrawPoint(p, px, py)
     m.tex:SetDrawLayer("ARTWORK", p.tracked and 6 or 1)
     m.tex:SetAlpha(alpha)
     m.tex:Show()
-    if p.ring then
+    if HasRing(p) then
         local inner = PixelSize(size * (p.innerScale or 0.6), pixels)
         m.inner:SetSize(inner, inner)
         m.inner:SetDrawLayer("ARTWORK", p.tracked and 7 or 2)
@@ -242,6 +260,8 @@ local function DrawMarkers()
         for _, p in ipairs(ns.services) do
             if nearest[p.key or p] == p then DrawPoint(p, px, py) end
         end
+        ns.UpdateGroup()
+        for _, p in ipairs(ns.group) do DrawPoint(p, px, py) end
         for _, p in ipairs(ns.points) do DrawPoint(p, px, py) end
     end
     for i = used + 1, #pool do
@@ -308,18 +328,37 @@ end
 
 local moving = false
 
+-- Locked, the ribbon takes right-clicks only (to unlock it): left-clicks go through to the world.
+-- Without SetPassThroughButtons it stays click-through and only /boussole deplacer moves it.
+local function ApplyMouse()
+    local passThrough = frame.SetPassThroughButtons ~= nil
+    frame:EnableMouse(moving or passThrough)
+    if passThrough then
+        if moving then frame:SetPassThroughButtons() else frame:SetPassThroughButtons("LeftButton") end
+    end
+end
+
 function ns.ToggleMove()
+    -- SetPassThroughButtons is blocked in combat.
+    if InCombatLockdown() and frame.SetPassThroughButtons then
+        ns.Print("Pas pendant un combat.")
+        return
+    end
     moving = not moving
-    frame:EnableMouse(moving)
+    ApplyMouse()
     frame:SetMovable(moving)
     moveBg:SetShown(moving)
     if moving then
         frame:RegisterForDrag("LeftButton")
-        ns.Print("Glisse la boussole à la souris, puis refais /boussole deplacer pour la verrouiller.")
+        ns.Print("Glisse la boussole à la souris, puis clic droit dessus pour la verrouiller.")
     else
         frame:RegisterForDrag()
         ns.Print("Boussole verrouillée.")
     end
+end
+
+local function OnMouseUp(_, button)
+    if button == "RightButton" then ns.ToggleMove() end
 end
 
 local function OnDragStop(self)
@@ -336,6 +375,9 @@ local EVENTS = {
     USER_WAYPOINT_UPDATED = "sources",
     QUEST_LOG_UPDATE = "sources",
     QUEST_POI_UPDATE = "sources",
+    PLAYER_DEAD = "sources",
+    PLAYER_ALIVE = "sources",
+    PLAYER_UNGHOST = "sources",
     MINIMAP_UPDATE_TRACKING = "services",
     ZONE_CHANGED_NEW_AREA = "map",
     ZONE_CHANGED = "map",
@@ -362,10 +404,11 @@ function ns.CreateRibbon()
     frame = CreateFrame("Frame", "BoussoleFrame", UIParent)
     frame:SetSize(WIDTH, HEIGHT)
     frame:SetFrameStrata("MEDIUM")
-    frame:EnableMouse(false) -- never blocks clicks or camera turning
+    pcall(ApplyMouse) -- right-clicks only; a /reload in combat leaves it click-through
     frame:SetClampedToScreen(true)
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", OnDragStop)
+    frame:SetScript("OnMouseUp", OnMouseUp)
 
     moveBg = frame:CreateTexture(nil, "BACKGROUND")
     moveBg:SetAllPoints()
@@ -399,8 +442,9 @@ function ns.PrintStatus()
         ns.MapUsable() and ("%d x %d m"):format(ns.mapW, ns.mapH) or "taille inconnue",
         facing and ("%d°"):format(floor((360 - math.deg(facing)) % 360 + 0.5)) or "masquée",
         px and ("%.3f, %.3f"):format(px, py) or "inconnue"))
-    ns.Print(("%d repère(s) suivi(s) : waypoint, quête, TomTom"):format(#ns.points))
+    ns.Print(("%d repère(s) suivi(s) : waypoint, quête, TomTom, cadavre"):format(#ns.points))
     ns.Print("services : " .. ns.ServicesStatus())
+    ns.Print(("groupe : %s, %d membre(s) placé(s)"):format(BoussoleDB.group and "affiché" or "masqué", #ns.group))
     ns.PrintQuestDiagnostic()
     ns.PrintTomTomDiagnostic()
     ns.PrintSourceErrors()

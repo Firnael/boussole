@@ -2,12 +2,22 @@
 -- The game never tells addons where minimap service blips are, so innkeepers,
 -- bankers, auctioneers, stable masters, repairers and mailboxes come from
 -- QuestieDB (optional). Flight masters come from the client's taxi API.
+-- Dungeon and raid entrances ride along: QuestieDB's table, else the client's encounter journal.
 local ADDON, ns = ...
 local Plain = ns.Plain
 
 -- Only the nearest service of each kind is drawn (Ribbon.lua), within this many yards.
 local SERVICE_RANGE = 500
 ns.SERVICE_RANGE = SERVICE_RANGE
+
+-- Entrances are landmarks, not destinations: only shown when this close (yards).
+local ENTRANCE_RANGE = 150
+-- QuestieDB's dungeon table also lists places that are no instance at all.
+local NOT_INSTANCES = {
+    [2257] = true, -- Deeprun Tram
+    [2917] = true, -- Hall of Legends
+    [2918] = true, -- Champions' Hall
+}
 
 -- QuestieDB NPC flag -> Enum.MinimapTrackingFilter key.
 local NPC_SERVICES = {
@@ -21,7 +31,8 @@ local MAILBOX_NAME = "Mailbox" -- QuestieDB base (English) object name
 
 ns.services = {}    -- current-map points, rebuilt on map or tracking change
 local index = {}    -- [continent] = { { filters = {...}, name, world }, ... }
-local indexed = { npcs = 0, mailboxes = 0, ready = false, error = nil }
+local entrances = {} -- [continent] = { { name, world }, ... }
+local indexed = { npcs = 0, mailboxes = 0, entrances = 0, ready = false, error = nil }
 
 ---------------------------------------------------------------------------
 -- Minimap tracking: which filters are on, and their icons
@@ -117,8 +128,52 @@ local function AddSpawns(spawns, filters, name)
     return count
 end
 
+local function AreaName(areaId, fallback)
+    local name = C_Map.GetAreaInfo and Plain(C_Map.GetAreaInfo(areaId))
+    return (name and name ~= "") and name or fallback
+end
+
+-- One entry per place: the Blackrock Mountain or Caverns of Time instances share theirs.
+local function IndexEntrances()
+    local zoneData = LibQuestieDB.Support.Get("ZoneDB") or {}
+    local dungeons = Decode(zoneData.private and zoneData.private.dungeons)
+    local areaIds = {}
+    for areaId, d in pairs(dungeons) do
+        if type(areaId) == "number" and type(d) == "table" and not NOT_INSTANCES[areaId] then
+            areaIds[#areaIds + 1] = areaId
+        end
+    end
+    table.sort(areaIds) -- a stable name order where several share an entrance
+    local byPlace = {}
+    for _, areaId in ipairs(areaIds) do
+        local d = dungeons[areaId]
+        local name = AreaName(areaId, d[1])
+        for _, loc in ipairs(type(d[4]) == "table" and d[4] or {}) do
+            local uiMap = loc[1] and UiMapForArea(loc[1])
+            local cont, world
+            if uiMap and loc[2] and loc[3] then cont, world = ns.WorldPos(uiMap, loc[2] / 100, loc[3] / 100) end
+            if cont and name then
+                local wx, wy = world:GetXY()
+                local key = ("%d:%d:%d"):format(cont, math.floor(wx / 10), math.floor(wy / 10))
+                local e = byPlace[key]
+                if not e then
+                    e = { name = name, world = world, names = { [name] = true } }
+                    byPlace[key] = e
+                    entrances[cont] = entrances[cont] or {}
+                    table.insert(entrances[cont], e)
+                    indexed.entrances = indexed.entrances + 1
+                elseif not e.names[name] then
+                    e.names[name] = true
+                    e.name = e.name .. ", " .. name
+                end
+            end
+        end
+    end
+end
+
 local function BuildIndex()
     LoadZones()
+    IndexEntrances()
     local flags = LibQuestieDB.Enum.npcFlags or {}
     local faction = UnitFactionGroup("player") == "Horde" and "H" or "A"
     local Npc, Object = LibQuestieDB.Npc, LibQuestieDB.Object
@@ -203,9 +258,43 @@ local function AddFlightMasters(list)
     end
 end
 
+local function EntranceIcon()
+    return ns.AtlasOr("Dungeon", ns.AtlasOr("Raid"))
+end
+
+local function AddEntrance(list, x, y, name)
+    local atlas = EntranceIcon()
+    list[#list + 1] = {
+        kind = "dungeon", x = x, y = y, name = name, range = ENTRANCE_RANGE,
+        sizeScale = 24 / 18, -- 6 px over the base marker (asked 2026-12-04); still rounded to whole pixels
+        atlas = atlas, file = not atlas and "Interface\\Icons\\INV_Misc_Key_03" or nil,
+    }
+end
+
+local function AddEntrances(list)
+    local known = entrances[ns.continent]
+    if indexed.entrances > 0 then
+        local reach = math.sqrt(ns.mapW ^ 2 + ns.mapH ^ 2) / 2 + ENTRANCE_RANGE
+        for _, e in ipairs(known or {}) do
+            if ns.Distance2D(e.world, ns.mapCenterWorld) <= reach then
+                local x, y = ns.WorldToPlayerMap(ns.continent, e.world)
+                if x then AddEntrance(list, x, y, e.name) end
+            end
+        end
+    elseif C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap then
+        local ok, found = pcall(C_EncounterJournal.GetDungeonEntrancesForMap, ns.mapID)
+        for _, e in ipairs(ok and type(found) == "table" and found or {}) do
+            local x, y = ns.XY(e.position)
+            local name = Plain(e.name)
+            if x and name then AddEntrance(list, x, y, name) end
+        end
+    end
+end
+
 function ns.RefreshServices()
     ReadTracking()
     local list = {}
+    if BoussoleDB.dungeons and ns.MapUsable() then AddEntrances(list) end
     if BoussoleDB.services and ns.MapUsable() then
         AddFlightMasters(list)
         local spawns = index[ns.continent]
@@ -241,8 +330,9 @@ function ns.ServicesStatus()
     for _, key in ipairs({ "Innkeeper", "Banker", "Auctioneer", "Stablemaster", "Repair", "Mailbox", "TaxiNode" }) do
         if Active(key) then active[#active + 1] = key end
     end
-    return ("index : %d apparitions de PNJ, %d boîtes aux lettres ; suivi actif : %s ; %d sur cette carte"):format(
-        indexed.npcs, indexed.mailboxes,
+    return ("index : %d apparitions de PNJ, %d boîtes aux lettres, %d entrées de donjons ; suivi actif : %s ;"
+        .. " %d sur cette carte"):format(
+        indexed.npcs, indexed.mailboxes, indexed.entrances,
         tracking.available and (#active > 0 and table.concat(active, ", ") or "aucun") or "API absente",
         #ns.services)
 end

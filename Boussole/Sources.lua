@@ -1,4 +1,4 @@
--- Boussole sources: Blizzard waypoint, super-tracked quest, TomTom waypoints.
+-- Boussole sources: Blizzard waypoint, super-tracked quest, TomTom waypoints, the player's corpse.
 -- Each point: { kind, x, y (current-map coords), name, atlas | file, tracked, range? }
 local ADDON, ns = ...
 local Plain = ns.Plain
@@ -9,20 +9,19 @@ ns.points = {}
 -- and GoldGreenDotNew does not show in game (probably its unusual 144-byte TGA ID field).
 local TOMTOM_ICON = "Interface\\AddOns\\TomTom\\Images\\Modern\\Waypoints\\WaypointDotGreen"
 
-local function AtlasOr(atlas, fallback)
-    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then return atlas end
-    return fallback
-end
+local AtlasOr = ns.AtlasOr
+
+-- The minimap's tombstone, for a client without the navigation atlas.
+local CORPSE_FILE = "Interface\\Minimap\\POIIcons"
+local CORPSE_COORDS = { 0.56640625, 0.6328125, 0.001953125, 0.03515625 }
 
 local function AddUserWaypoint(list)
     if not (C_Map.HasUserWaypoint and C_Map.HasUserWaypoint()) then return end
     local wp = C_Map.GetUserWaypoint()
     if not (wp and wp.position) then return end
     -- Forever hands back a plain { x, y } table here, not a Vector2D with GetXY().
-    local pos = wp.position
-    local wx, wy
-    if pos.GetXY then wx, wy = pos:GetXY() else wx, wy = pos.x, pos.y end
-    local x, y = ns.ToPlayerMap(Plain(wp.uiMapID), Plain(wx), Plain(wy))
+    local wx, wy = ns.XY(wp.position)
+    local x, y = ns.ToPlayerMap(Plain(wp.uiMapID), wx, wy)
     if not x then return end
     local tracked = C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint
         and Plain(C_SuperTrack.IsSuperTrackingUserWaypoint()) == true
@@ -140,6 +139,29 @@ local function AddTomTom(list)
     end
 end
 
+-- The corpse, while a ghost. The game gives its position only on a map that holds it: the player's
+-- map when they died in the same zone, else one of its parents (continent).
+local function AddCorpse(list)
+    if not (UnitIsGhost("player") and C_DeathInfo and C_DeathInfo.GetCorpseMapPosition) then return end
+    local mapID = ns.mapID
+    while mapID and mapID > 0 do
+        local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, mapID)
+        local cx, cy = ns.XY(ok and pos)
+        if cx then
+            local x, y = ns.ToPlayerMap(mapID, cx, cy)
+            if not x then return end
+            local atlas = AtlasOr("Navigation-Tombstone-Icon")
+            list[#list + 1] = {
+                kind = "corpse", x = x, y = y, name = "Ton corps", tracked = true,
+                atlas = atlas, file = not atlas and CORPSE_FILE or nil, coords = not atlas and CORPSE_COORDS or nil,
+            }
+            return
+        end
+        local info = C_Map.GetMapInfo(mapID)
+        mapID = info and Plain(info.parentMapID)
+    end
+end
+
 -- Diagnostic for /boussole etat: what every candidate API says about the super-tracked quest.
 local function Show(...)
     local out = {}
@@ -225,6 +247,7 @@ local SOURCES = {
     { "repère", AddUserWaypoint },
     { "quête", AddSuperTrackedQuest },
     { "TomTom", AddTomTom },
+    { "cadavre", AddCorpse },
 }
 ns.sourceErrors = {} -- [source name] = last error, shown by /boussole etat
 

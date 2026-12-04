@@ -9,6 +9,9 @@ personnage.
 - **Repères** : le repère de la carte, la quête suivie (celle en jaune) et les repères TomTom.
   La distance s'affiche au-dessus du repère suivi. Un repère suivi qui passe dans ton dos attend
   au bord du ruban, du côté où tourner.
+- **Ton corps** quand tu es fantôme, avec la distance.
+- **Membres du groupe ou du raid** : un point à la couleur de leur classe (gris s'ils sont morts).
+- **Entrées de donjons et de raids**, seulement quand tu es à moins de 150 m.
 - **Services** que tu suis sur la minimap : maîtres de vol et, avec QuestieDB, aubergistes,
   banquiers, commissaires-priseurs, maîtres des écuries, réparateurs et boîtes aux lettres. Seul
   le plus proche de chaque type s'affiche, à moins de 500 m.
@@ -21,7 +24,7 @@ personnage.
 Aucun. Les deux addons suivants sont optionnels :
 
 - **[QuestieDB](https://github.com/Questie/QuestieDB)** : les services autres que les maîtres de
-  vol. Prendre le zip « Forever ».
+  vol, et les entrées de donjons. Prendre le zip « Forever ».
 - **TomTom** : ses repères apparaissent sur le ruban.
 
 ## Installation
@@ -33,9 +36,11 @@ Aucun. Les deux addons suivants sont optionnels :
 
 | Commande | Effet |
 |---|---|
-| `/boussole deplacer` | Débloque la boussole pour la glisser à la souris, puis la reverrouille |
+| `/boussole deplacer`, ou clic droit sur la boussole | Débloque la boussole pour la glisser à la souris ; un autre clic droit la reverrouille |
 | `/boussole taille <50-200>` | Taille en pourcentage |
 | `/boussole services` | Affiche ou masque les services |
+| `/boussole groupe` | Affiche ou masque les membres du groupe |
+| `/boussole donjons` | Affiche ou masque les entrées de donjons |
 | `/boussole reset` | Position et taille par défaut |
 | `/boussole etat` | Ce que la boussole voit : carte, position, repères, services, erreurs éventuelles |
 

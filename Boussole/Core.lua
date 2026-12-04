@@ -1,7 +1,7 @@
 -- Boussole core: settings, map geometry, coordinate helpers, slash command.
 local ADDON, ns = ...
 
-local DEFAULTS = { point = "TOP", x = 0, y = -24, scale = 1, services = true }
+local DEFAULTS = { point = "TOP", x = 0, y = -24, scale = 1, services = true, group = true, dungeons = true }
 
 function ns.Print(msg)
     print("|cffe8c66aBoussole|r " .. msg)
@@ -13,6 +13,20 @@ local function Plain(v)
     return v
 end
 ns.Plain = Plain
+
+-- Positions come back as a Vector2D or, on some Forever APIs, a plain { x, y } table.
+function ns.XY(pos)
+    if not pos then return end
+    local x, y
+    if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
+    x, y = Plain(x), Plain(y)
+    if x and y and (x ~= 0 or y ~= 0) then return x, y end
+end
+
+function ns.AtlasOr(atlas, fallback)
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then return atlas end
+    return fallback
+end
 
 local PI, TWO_PI = math.pi, 2 * math.pi
 
@@ -117,9 +131,11 @@ function ns.ResetSettings()
 end
 
 local HELP = {
-    "/boussole deplacer : débloque la boussole pour la glisser à la souris, puis la reverrouille",
+    "/boussole deplacer (ou clic droit dessus) : débloque la boussole pour la glisser, puis la reverrouille",
     "/boussole taille <50-200> : taille en pourcentage",
     "/boussole services : affiche ou masque les services suivis sur la minimap",
+    "/boussole groupe : affiche ou masque les membres du groupe",
+    "/boussole donjons : affiche ou masque les entrées de donjons proches",
     "/boussole reset : position et taille par défaut",
     "/boussole etat : ce que la boussole voit en ce moment",
 }
@@ -140,6 +156,13 @@ SlashCmdList.BOUSSOLE = function(msg)
     elseif cmd == "services" then
         BoussoleDB.services = not BoussoleDB.services
         ns.Print(BoussoleDB.services and "Services affichés." or "Services masqués.")
+        ns.RefreshServices()
+    elseif cmd == "groupe" then
+        BoussoleDB.group = not BoussoleDB.group
+        ns.Print(BoussoleDB.group and "Membres du groupe affichés." or "Membres du groupe masqués.")
+    elseif cmd == "donjons" then
+        BoussoleDB.dungeons = not BoussoleDB.dungeons
+        ns.Print(BoussoleDB.dungeons and "Entrées de donjons affichées." or "Entrées de donjons masquées.")
         ns.RefreshServices()
     elseif cmd == "reset" then
         ns.ResetSettings()
