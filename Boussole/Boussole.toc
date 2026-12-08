@@ -5,6 +5,7 @@
 ## Notes-frFR: Boussole en ruban en haut de l'écran : points cardinaux, repère et quête suivis, ton corps, membres du groupe, entrées de donjons proches, services suivis en ville.
 ## Author: Audron
 ## X-License: MIT
+## IconTexture: Interface\AddOns\Boussole\Media\Logo
 ## OptionalDeps: QuestieDB, TomTom
 ## SavedVariables: BoussoleDB
 

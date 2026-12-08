@@ -25,7 +25,7 @@ jobs:
             echo "::error::$ADDON.toc does not say '## Version: $ver'"; exit 1
           fi
           mkdir -p "dist/$ADDON"
-          rsync -a --exclude='.*' --exclude=dist --exclude=tools --exclude=CLAUDE.md --exclude=README.md "$SRC/" "dist/$ADDON/"
+          rsync -a --exclude='.*' --exclude=dist --exclude=tools --exclude=CLAUDE.md --exclude=README.md --exclude=logo.png "$SRC/" "dist/$ADDON/"
           if [ -f LICENSE ]; then cp LICENSE "dist/$ADDON/LICENSE"; fi
           (cd dist && zip -qr "../$ADDON-$ver-forever.zip" "$ADDON")
           unzip -l "$ADDON-$ver-forever.zip"

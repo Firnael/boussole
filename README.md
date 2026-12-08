@@ -1,3 +1,5 @@
+<img src="logo.png" alt="" width="96" align="right">
+
 # Boussole
 
 Addon WoW Forever : une boussole en ruban en haut de l'écran, qui suit l'orientation de ton
