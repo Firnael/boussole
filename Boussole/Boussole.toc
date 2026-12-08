@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Boussole
 ## Notes: Compass ribbon at the top of the screen: cardinal points, tracked waypoint and quest, your corpse, group members, nearby dungeon entrances, tracked town services.
-## Version: 0.2.0
+## Version: 0.2.1
 ## Notes-frFR: Boussole en ruban en haut de l'écran : points cardinaux, repère et quête suivis, ton corps, membres du groupe, entrées de donjons proches, services suivis en ville.
 ## Author: Audron
 ## X-License: MIT
